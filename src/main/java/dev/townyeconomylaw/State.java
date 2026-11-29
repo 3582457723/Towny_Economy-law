@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.bukkit.configuration.ConfigurationSection;
@@ -39,12 +40,20 @@ final class State {
     }
 
     void transaction(Change change) {
+        transactionResult(undo -> {
+            change.apply(undo);
+            return null;
+        });
+    }
+
+    <T> T transactionResult(Function<ArrayDeque<Runnable>, T> change) {
         require(writable, "状態の書き込みが停止しています。管理者に連絡してください。");
         String before = data.saveToString();
         ArrayDeque<Runnable> undo = new ArrayDeque<>();
         try {
-            change.apply(undo);
+            T result = change.apply(undo);
             save();
+            return result;
         } catch (IOException | RuntimeException failure) {
             try {
                 data.loadFromString(before);

@@ -6,9 +6,9 @@ Minecraft **Purpur 1.21.11 / Java 21** 向けの経済・司法プラグイン�
 
 1. サーバーに 1.21.11 対応版の **Towny**、**Vault**、および Vault に登録する経済プラグインを入れます。経済プロバイダーは小数第2位までの入出金に対応する必要があります。
 2. ショップ価格を調べる場合は **QuickShop-Hikari** または **QuickShop（Reremake 系）** を入れます。
-3. `towny-economy-law-1.1.0.jar` を `plugins/` に入れ、サーバーを起動します。`/tel help` でコマンドを表示できます。
+3. GitHub Releases の添付ファイル `towny-economy-law-1.1.1.jar` を `plugins/` に入れ、サーバーを起動します。`/tel help` でコマンドを表示できます。
 
-JDK 21 と Maven で `mvn clean verify` を実行すると、`target/towny-economy-law-1.1.0.jar` が生成されます。通常の Maven ビルドは Maven Central と `repo.purpurmc.org` に接続します。
+JDK 21 と Maven で `mvn clean verify` を実行すると、コンパイル済みの Java クラスと `plugin.yml` を含む `target/towny-economy-law-1.1.1.jar` が生成されます。通常の Maven ビルドは Maven Central と `repo.purpurmc.org` に接続します。
 
 ## ショップと市場
 
@@ -103,11 +103,13 @@ EA の無しでは通常選挙の投票権がなく、政党では政党所属�
 | `/tel plot puppet create <国名> <MCID>` | 親国のリーダーが、無所属の町の町長を首都のリーダーとして別の Towny 国を設立します。 |
 | `/tel plot puppet add <国名>` / `/tel nation puppet join <親国名>` | 親国が既存国を招待し、招待された国のリーダーが受諾します。 |
 | `/tel plot puppet annex <傀儡国名>` | 親国のリーダーが、指定した直接の傀儡国の**現在地の1プロット**を親国の首都に移管します。町の中心・前哨地・私有地・グループ所属地は対象外です。 |
-| `/tel plot decentralization create <町名> <MCID>` | 町に未所属でオンラインの対象者の現在地で町を設立し、親国の自治体にします。Towny の土地条件が適用されます。 |
+| `/tel plot decentralization create <町名> <MCID>` | 国のリーダーが自分の所属町のプロットに立って実行します。足元の1プロットを新町の中心にし、同じ町の指定住民を移籍させて町長にします。対象者がオフラインでも実行でき、新町は元の町と同じ国の自治体になります。 |
 | `/tel plot decentralization add <町名>` | 親国のリーダーが自国の既存町を自治体に登録します。 |
 | `/tel nation puppet rebel` / `/tel plot decentralization rebel` | 傀儡国のリーダー・自治体の町長が独立要求を記録します。 |
 | `/tel nation puppet release <国名>` / `/tel plot decentralization remove <町名>` | 親国のリーダーが離脱を承認するか、親国の政治家が議会に付議します。 |
 | `/tel nation puppet status` | 自国に関連する傀儡国・自治体と独立要求を確認します。 |
+
+新しい町長に指定できるのは、元の町長以外の住民です。町の中心、前哨地、牢獄、売出中の土地、地区・グループ所属地、国のスポーン地点、第三者の私有地は移管対象外です。町長候補が元の町で別の私有地を持っている場合は、先にその土地を整理してください。大使館は移籍後も所有できます。
 
 傀儡国の独立は従属関係を解除し、自治体の離脱は町を Towny の国から外します。首都は離脱できません。Towny の通常の離脱・追放操作でも登録済み自治体に対して承認手続きが適用されます。
 

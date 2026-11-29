@@ -72,12 +72,14 @@ final class Territory {
 
     void createLocal(Player actor, String name, OfflinePlayer leader) {
         Integrations.Nation parent = parentLeader(actor);
-        Player founder = leader.getPlayer();
-        require(founder != null && api.town(leader.getUniqueId()) == null, "対象者は町に未所属でオンラインの必要があります。");
-        require(api.town(name) == null, "同名の町が存在します。");
-        Integrations.Town town = api.createTown(founder, name, parent);
-        recordLocal(parent, town);
-        actor.sendMessage("自治体を設立しました。 " + town.name());
+        Integrations.Town town = state.transactionResult(undo -> {
+            Integrations.Town created = api.createLocalTown(undo, actor, name, leader.getUniqueId(), parent);
+            recordLocal(parent, created);
+            return created;
+        });
+        api.notifyTownCreated(town);
+        actor.sendMessage("現在地の1プロットを新町の中心にしました。自治体「" + town.name()
+            + "」の町長は " + leader.getName() + " です。");
     }
 
     void addLocal(Player actor, String name) {
@@ -85,15 +87,13 @@ final class Territory {
         Integrations.Town town = town(name);
         require(town.nation() != null && parent.id().equals(town.nation().id()), "自国の町だけを自治体に指定できます。");
         require(!state.data().contains(local(town.id()) + ".parent"), "この町は登録済みです。");
-        recordLocal(parent, town);
+        state.transaction(undo -> recordLocal(parent, town));
         actor.sendMessage("自治体を登録しました。 " + town.name());
     }
 
     private void recordLocal(Integrations.Nation parent, Integrations.Town town) {
-        state.transaction(undo -> {
-            state.data().set(local(town.id()) + ".parent", parent.id().toString());
-            state.data().set(local(town.id()) + ".registration", UUID.randomUUID().toString());
-        });
+        state.data().set(local(town.id()) + ".parent", parent.id().toString());
+        state.data().set(local(town.id()) + ".registration", UUID.randomUUID().toString());
     }
 
     void departure(Player actor, String kind, String name, Civics civics) {

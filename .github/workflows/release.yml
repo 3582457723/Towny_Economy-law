@@ -28,8 +28,13 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           mvn -B -ntp clean verify
-          test -s "target/towny-economy-law-$version.jar"
-          unzip -p "target/towny-economy-law-$version.jar" plugin.yml | grep -Fx "version: $version"
+          artifact="target/towny-economy-law-$version.jar"
+          test -s "$artifact"
+          metadata=$(unzip -p "$artifact" plugin.yml)
+          grep -Fx "version: $version" <<< "$metadata"
+          main_class=$(sed -n 's/^main: //p' <<< "$metadata")
+          test -n "$main_class"
+          javap -classpath "$artifact" "$main_class" > /dev/null
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -37,6 +42,8 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
           Purpur 1.21.11 / Java 21 用の TownyEconomyLaw です。Towny、Vault、小数第2位対応の Vault 経済プロバイダーが必要です。
+
+          自治体の新設では、国のリーダーが立つ所属町の1プロットを新町の中心にし、同じ町の指定住民を新町の町長にします。新町は元の町と同じ国に所属します。
 
           - 証券市場、オークション、銀行、企業・法人の融資、闇市
           - 企業・法人のロットと鉄道、券売機・IC カード・改札・のりこし精算
