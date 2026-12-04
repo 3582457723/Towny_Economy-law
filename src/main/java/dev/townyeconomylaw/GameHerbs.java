@@ -5,10 +5,12 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.BiFunction;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.GameMode;
 import org.bukkit.Keyed;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Biome;
@@ -89,12 +91,17 @@ final class GameHerbs implements Listener {
     private final Government government;
     private final NamespacedKey itemKind;
     private final List<NamespacedKey> registered = new ArrayList<>();
+    private BiFunction<Location, ItemStack, ItemStack> harvestBrand = (location, stack) -> null;
 
     GameHerbs(TownyEconomyLaw plugin, State state, Government government) {
         this.plugin = plugin;
         this.state = state;
         this.government = government;
         itemKind = new NamespacedKey(plugin, "game_herb");
+    }
+
+    void setHarvestBrand(BiFunction<Location, ItemStack, ItemStack> harvestBrand) {
+        this.harvestBrand = harvestBrand;
     }
 
     ItemStack item(Kind kind) {
@@ -274,6 +281,11 @@ final class GameHerbs implements Listener {
         drop(block, plant.seed, 1);
         if (age.getAge() == age.getMaximumAge()) {
             drop(block, plant.produce, plant.seed == plant.produce ? 2 : 1);
+            if (plant.seed != plant.produce) {
+                Location location = block.getLocation().toCenterLocation();
+                ItemStack specialty = harvestBrand.apply(location, item(plant.produce));
+                if (specialty != null) block.getWorld().dropItemNaturally(location, specialty);
+            }
         } else if (age.getAge() > 0 && plant.young != null) {
             drop(block, plant.young, 1);
         }

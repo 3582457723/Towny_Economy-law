@@ -17,6 +17,7 @@ import static dev.townyeconomylaw.State.require;
 final class EnterpriseLots {
     record Lot(String id, String name, String type, String station, Set<String> shares) {}
     record Claim(Enterprises.Firm firm, String key, Lot lot) {}
+    record StationPlot(Claim claim, UUID town) {}
 
     private final State state;
     private final Integrations api;
@@ -45,6 +46,26 @@ final class EnterpriseLots {
         String entry = plotPath(firm, plot.key());
         if (!plot.ownership().equals(data().getString(entry + ".ownership"))) return null;
         return new Claim(firm, plot.key(), lot(firm, data().getString(entry + ".lot")));
+    }
+
+    List<StationPlot> liveStations() {
+        List<StationPlot> result = new ArrayList<>();
+        for (String key : state.keys("enterprise-plots")) {
+            String firmId = data().getString("enterprise-plots." + key);
+            Enterprises.Firm firm = firmId == null ? null : firms.get(firmId);
+            if (firm == null) continue;
+            String entry = plotPath(firm, key);
+            String lotId = data().getString(entry + ".lot");
+            if (lotId == null) continue;
+            Lot lot = lot(firm, lotId);
+            if (!"station".equals(lot.type()) || lot.station().isBlank()) continue;
+
+            Integrations.PlotAccess plot = api.plotAccess(key);
+            if (plot != null && plot.ownership().equals(data().getString(entry + ".ownership"))) {
+                result.add(new StationPlot(new Claim(firm, key, lot), plot.town()));
+            }
+        }
+        return result;
     }
 
     Claim own(Location location, Enterprises.Firm firm) {

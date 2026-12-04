@@ -35,6 +35,13 @@ jobs:
           main_class=$(sed -n 's/^main: //p' <<< "$metadata")
           test -n "$main_class"
           javap -classpath "$artifact" "$main_class" > /dev/null
+      - name: Build resource pack
+        run: |
+          python3 -m venv "$RUNNER_TEMP/resource-pack-venv"
+          python="$RUNNER_TEMP/resource-pack-venv/bin/python"
+          "$python" -m pip install --disable-pip-version-check 'Pillow==13.0.0'
+          "$python" tools/build_resource_pack.py
+          unzip -tq target/towny-economy-law-resources.zip
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -43,16 +50,14 @@ jobs:
           cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
           Purpur 1.21.11 / Java 21 用の TownyEconomyLaw です。Towny、Vault、小数第2位対応の Vault 経済プロバイダーが必要です。
 
-          自治体の新設では、国のリーダーが立つ所属町の1プロットを新町の中心にし、同じ町の指定住民を新町の町長にします。新町は元の町と同じ国に所属します。
+          - 裁判・事件管理、国・町の掲示板、住民請願
+          - 複数社をまたぐ鉄道の乗換案内、切符の一括購入、時刻表・発車案内
+          - 観光スタンプラリー、作物の産地ブランドと季節市
+          - 食品、調理器具、正月用品、Vault でお年玉を入れられるポチ袋
+          - 迷子のキツネの保護、油揚げでの繁殖、白狐と毛色を保つ装飾品
+          - `jdk.random` のない Java 21 構成でキツネ機能の初期化中に停止する問題を修正
 
-          - 証券市場、オークション、銀行、企業・法人の融資、闇市
-          - 企業・法人のロットと鉄道、券売機・IC カード・改札・のりこし精算
-          - 法令、選挙・支持率、指名手配、賃貸、新規参加者へのベーシックインカム
-          - パスポート・ビザ、条約・同盟、関税・経済制裁、専用チャット
-          - ワールドごとの暦と季節、宗教施設、国・町のロックダウン、ゲーム内の病気と治療
-          - 薬草と作物の栽培、新しいレシピ、キツネの飼育・呼び戻し・群れ
-
-          添付 JAR をサーバーの `plugins/` に入れてください。コマンドと設定は README を参照してください。
+          JAR はサーバーの `plugins/` に入れてください。64×64 テクスチャと3Dモデルを含む `towny-economy-law-resources.zip` は、クライアントの `resourcepacks/` に入れて有効にしてください。コマンドとレシピは README を参照してください。
           NOTES
-          gh release create "$GITHUB_REF_NAME" "target/towny-economy-law-$version.jar" \
+          gh release create "$GITHUB_REF_NAME" "target/towny-economy-law-$version.jar" "target/towny-economy-law-resources.zip" \
             --verify-tag --title "TownyEconomyLaw $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"

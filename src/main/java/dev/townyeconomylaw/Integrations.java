@@ -90,6 +90,12 @@ final class Integrations {
             .map(resident -> (UUID) call(resident, "getUUID")).toList();
     }
 
+    int townPopulation(UUID id) {
+        Object nativeTown = call(towny, "getTown", UUID.class, id);
+        require(nativeTown != null, "請願先の町が見つかりません。");
+        return (int) call(nativeTown, "getNumResidents");
+    }
+
     private Town townInfo(Object town) {
         if (town == null) return null;
         Object mayor = call(town, "getMayor");
@@ -414,6 +420,33 @@ final class Integrations {
     PlotAccess plotAccess(Location location) {
         Object plot = call(towny, "getTownBlock", Location.class, location);
         return plot == null ? null : plotAccess(plotKey(location, plot), plot);
+    }
+
+    PlotAccess plotAccess(String key) {
+        String[] fields = key.split(":", -1);
+        if (fields.length != 3) return null;
+        UUID worldId;
+        int x;
+        int z;
+        try {
+            worldId = UUID.fromString(fields[0]);
+            x = Integer.parseInt(fields[1]);
+            z = Integer.parseInt(fields[2]);
+        } catch (IllegalArgumentException malformed) {
+            return null;
+        }
+        org.bukkit.World world = Bukkit.getWorld(worldId);
+        if (world == null) return null;
+
+        Class<?> coordinateType = townyType("object.WorldCoord");
+        try {
+            Object coordinate = coordinateType.getConstructor(String.class, UUID.class, int.class, int.class)
+                .newInstance(world.getName(), worldId, x, z);
+            Object plot = call(towny, "getTownBlock", coordinateType, coordinate);
+            return plot == null ? null : plotAccess(key, plot);
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("Towny plot coordinates are unavailable", error);
+        }
     }
 
     private PlotAccess plotAccess(String key, Object plot) {

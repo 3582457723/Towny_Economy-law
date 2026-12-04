@@ -16,9 +16,10 @@ final class EnterpriseCommands {
     private final TransitGates gates;
     private final StationRails stationRails;
     private final EnterpriseLoans loans;
+    private final RailTimetable timetable;
 
     EnterpriseCommands(Enterprises firms, EnterpriseLots lots, Transit transit, TransitMenu menu, TransitGates gates,
-                       StationRails stationRails, EnterpriseLoans loans) {
+                       StationRails stationRails, EnterpriseLoans loans, RailTimetable timetable) {
         this.firms = firms;
         this.lots = lots;
         this.transit = transit;
@@ -26,6 +27,7 @@ final class EnterpriseCommands {
         this.gates = gates;
         this.stationRails = stationRails;
         this.loans = loans;
+        this.timetable = timetable;
     }
 
     void execute(Player player, Enterprises.Kind kind, String[] input) {
@@ -54,7 +56,12 @@ final class EnterpriseCommands {
             case "transfer" -> firms.transfer(player, firm, knownPlayer(arg(args, 1)).getUniqueId());
             case "plot" -> plot(player, firm, args);
             case "train" -> {
-                require(action(args, 1).equals("route"), "使い方 train route <create|add> <路線名> [駅,...]");
+                String kind = action(args, 1);
+                if (kind.equals("timetable")) {
+                    timetable.command(player, firm, args);
+                    return;
+                }
+                require(kind.equals("route"), "使い方 train <route|timetable>");
                 switch (action(args, 2)) {
                     case "create" -> transit.createRoute(player, firm, name(args, 3));
                     case "add" -> transit.addStops(player, firm, name(args, 3), Arrays.stream(arg(args, 4).split(",", -1))

@@ -4,8 +4,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
@@ -33,6 +37,8 @@ final class Transit {
     enum MachineType { TICKET, SETTLEMENT }
     record Machine(String key, Enterprises.Firm firm, String station, MachineType type) {}
     record Settlement(String ticket, String from, String booked, String to, long paid, long difference) {}
+    record NetworkStation(RailPlanner.Station station, UUID world) {}
+    private record IssuedTicket(Enterprises.Firm firm, Fare fare, String id, ItemStack item) {}
 
     private final State state;
     private final Integrations api;
@@ -133,10 +139,63 @@ final class Transit {
 
     private List<Fare> destinations(Enterprises.Firm firm, String from) {
         String root = path(firm) + ".fares." + key(from);
-        return state.keys(root).stream().map(id -> {
-            String entry = root + "." + id;
-            return new Fare(data().getString(entry + ".from"), data().getString(entry + ".to"), data().getLong(entry + ".cents"));
-        }).sorted(java.util.Comparator.comparing(Fare::to)).toList();
+        return state.keys(root).stream().map(id -> storedFare(root + "." + id))
+            .sorted(java.util.Comparator.comparing(Fare::to)).toList();
+    }
+
+    private Fare storedFare(String entry) {
+        return new Fare(data().getString(entry + ".from"), data().getString(entry + ".to"), data().getLong(entry + ".cents"));
+    }
+
+    List<NetworkStation> networkStations() {
+        Map<String, NetworkStation> stations = new LinkedHashMap<>();
+        for (EnterpriseLots.StationPlot plot : lots.liveStations()) {
+            EnterpriseLots.Claim claim = plot.claim();
+            String id = stationId(claim);
+            stations.computeIfAbsent(id, ignored -> networkStation(claim, id));
+        }
+        return List.copyOf(stations.values());
+    }
+
+    NetworkStation networkStationAt(Location location) {
+        EnterpriseLots.Claim claim = lots.at(location);
+        return claim == null || !"station".equals(claim.lot().type()) || claim.lot().station().isBlank()
+            ? null : networkStation(claim, stationId(claim));
+    }
+
+    private NetworkStation networkStation(EnterpriseLots.Claim claim, String id) {
+        Set<String> operators = new LinkedHashSet<>(claim.lot().shares());
+        operators.add(claim.firm().id());
+        UUID world = UUID.fromString(claim.key().substring(0, claim.key().indexOf(':')));
+        return new NetworkStation(new RailPlanner.Station(id, claim.lot().station(), claim.firm().code(), operators), world);
+    }
+
+    RailPlanner railPlanner() {
+        List<RailPlanner.Station> stations = networkStations().stream().map(NetworkStation::station).toList();
+        List<Enterprises.Firm> operators = stations.stream().flatMap(station -> station.operators().stream())
+            .distinct().map(firms::get).filter(java.util.Objects::nonNull).toList();
+        List<RailPlanner.Line> lines = operators.stream().flatMap(firm -> routes(firm).stream()
+            .map(route -> new RailPlanner.Line(firm.id(), route.name(), route.stops()))).toList();
+        List<RailPlanner.Price> prices = operators.stream().flatMap(firm -> {
+            String root = path(firm) + ".fares";
+            return state.keys(root).stream().flatMap(from -> state.keys(root + "." + from).stream()
+                .map(to -> storedFare(root + "." + from + "." + to)))
+                .filter(fare -> fare.from() != null && fare.to() != null)
+                .map(fare -> new RailPlanner.Price(firm.id(), firm.code(), fare.from(), fare.to(), fare.cents()));
+        }).toList();
+        return new RailPlanner(stations, lines, prices);
+    }
+
+    private String stationId(EnterpriseLots.Claim claim) {
+        return claim.firm().id() + ":" + claim.lot().id();
+    }
+
+    RailPlanner.Station machineOrigin(Block block, Machine machine, RailPlanner planner) {
+        require(!machine.station().isEmpty(), "この券売機には出発駅が設定されていません。");
+        EnterpriseLots.Claim claim = lots.at(block.getLocation());
+        require(claim != null && lots.accessible(claim, machine.firm()), "券売機の駅ロットが変更されました。");
+        return planner.origins().stream().filter(station -> station.id().equals(stationId(claim))).findFirst()
+            .orElseThrow(() -> new State.Rejected("この駅から購入できる運賃がありません。"));
     }
 
     private static String blockKey(Block block) {
@@ -200,23 +259,54 @@ final class Transit {
         String debit = card ? activeCard(player, EquipmentSlot.HAND) + ".balance" : null;
         long balance = card ? data().getLong(debit) : 0;
         require(!card || balance >= fare.cents(), "ICカードの残高が不足しています。");
-        String revenue = path(machine.firm()) + ".revenue";
-        long income = Input.credit(data().getLong(revenue), fare.cents());
-        String id = UUID.randomUUID().toString();
-        String ticket = "transit-tickets." + id;
-        ItemStack item = ticketItem(machine.firm(), id, fare.from(), fare.to());
+        IssuedTicket ticket = newTicket(machine.firm(), fare);
         state.transaction(undo -> {
-            give(player, item, undo);
+            give(player, undo, ticket.item());
             if (card) writeBalance(player, EquipmentSlot.HAND, debit, balance - fare.cents(), undo);
             else api.economy(undo, player.getUniqueId(), fare.cents(), false);
-            data().set(revenue, income);
-            data().set(ticket + ".owner", player.getUniqueId().toString());
-            data().set(ticket + ".firm", machine.firm().id());
-            data().set(ticket + ".from", fare.from());
-            data().set(ticket + ".to", fare.to());
-            data().set(ticket + ".paid", fare.cents());
+            saveTicket(player, ticket);
         });
         player.sendMessage("切符を発行しました。 " + fare.from() + " → " + fare.to() + " / " + money(fare.cents()));
+    }
+
+    void buyJourney(Player player, Block block, Machine machine, RailPlanner.Journey quote, boolean card) {
+        require(machine.type() == MachineType.TICKET && machine.equals(machine(block)), "券売機の情報が変更されました。");
+        RailPlanner planner = railPlanner();
+        RailPlanner.Station from = machine.station().isEmpty()
+            ? planner.origins().stream().filter(station -> station.id().equals(quote.from().id())).findFirst().orElse(null)
+            : machineOrigin(block, machine, planner);
+        require(from != null && from.id().equals(quote.from().id()), "出発駅が変更されました。乗換案内を開き直してください。");
+        RailPlanner.Search search = planner.search(from);
+        RailPlanner.Station to = search.destinations().stream().filter(station -> station.id().equals(quote.to().id())).findFirst().orElse(null);
+        require(to != null && quote.equals(search.journey(to)), "経路または運賃が変更されました。乗換案内を開き直してください。");
+        List<IssuedTicket> tickets = quote.legs().stream().map(leg -> newTicket(firms.get(leg.operator()),
+            new Fare(leg.boarding(), leg.alighting(), leg.cents()))).toList();
+        String debit = card ? activeCard(player, EquipmentSlot.HAND) + ".balance" : null;
+        long balance = card ? data().getLong(debit) : 0;
+        require(!card || balance >= quote.cents(), "ICカードの残高が不足しています。");
+        state.transaction(undo -> {
+            give(player, undo, tickets.stream().map(IssuedTicket::item).toArray(ItemStack[]::new));
+            if (card) writeBalance(player, EquipmentSlot.HAND, debit, balance - quote.cents(), undo);
+            else api.economy(undo, player.getUniqueId(), quote.cents(), false);
+            tickets.forEach(ticket -> saveTicket(player, ticket));
+        });
+        player.sendMessage("切符を " + tickets.size() + " 枚発行しました。合計運賃 " + money(quote.cents()));
+    }
+
+    private IssuedTicket newTicket(Enterprises.Firm firm, Fare fare) {
+        String id = UUID.randomUUID().toString();
+        return new IssuedTicket(firm, fare, id, ticketItem(firm, id, fare.from(), fare.to()));
+    }
+
+    private void saveTicket(Player player, IssuedTicket issued) {
+        String ticket = "transit-tickets." + issued.id();
+        Fare fare = issued.fare();
+        addRevenue(issued.firm(), fare.cents());
+        data().set(ticket + ".owner", player.getUniqueId().toString());
+        data().set(ticket + ".firm", issued.firm().id());
+        data().set(ticket + ".from", fare.from());
+        data().set(ticket + ".to", fare.to());
+        data().set(ticket + ".paid", fare.cents());
     }
 
     void card(Player player) {
@@ -225,7 +315,7 @@ final class Transit {
         String id = UUID.randomUUID().toString();
         ItemStack card = withCardProperties(player, marked(Material.NAME_TAG, "交通系ICカード", cardKey, id), balance);
         state.transaction(undo -> {
-            give(player, card, undo);
+            give(player, undo, card);
             api.economy(undo, player.getUniqueId(), IC_ISSUE_COST, false);
             data().set(root + ".serial", id);
             data().set(root + ".owner", player.getUniqueId().toString());
@@ -439,11 +529,14 @@ final class Transit {
         return item;
     }
 
-    private void give(Player player, ItemStack item, ArrayDeque<Runnable> undo) {
+    private void give(Player player, ArrayDeque<Runnable> undo, ItemStack... items) {
         PlayerInventory inventory = player.getInventory();
-        ItemStack[] before = Arrays.stream(inventory.getStorageContents())
+        ItemStack[] storage = inventory.getStorageContents();
+        long emptySlots = Arrays.stream(storage).filter(stack -> stack == null || stack.getType().isAir()).count();
+        require(emptySlots >= items.length, "インベントリに空きを作ってください。");
+        ItemStack[] before = Arrays.stream(storage)
             .map(stack -> stack == null ? null : stack.clone()).toArray(ItemStack[]::new);
         undo.push(() -> inventory.setStorageContents(before));
-        require(inventory.addItem(item).isEmpty(), "インベントリに空きを作ってください。");
+        require(inventory.addItem(items).isEmpty(), "インベントリに空きを作ってください。");
     }
 }

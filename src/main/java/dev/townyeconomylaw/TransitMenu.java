@@ -32,17 +32,24 @@ import static dev.townyeconomylaw.Input.money;
 import static dev.townyeconomylaw.State.require;
 
 final class TransitMenu implements Listener {
-    private record Row(Material material, String title, String detail, Runnable action) {}
+    private record Row(Material material, String title, List<String> detail, Runnable action) {
+        private Row(Material material, String title, String detail, Runnable action) {
+            this(material, title, detail.isEmpty() ? List.of() : List.of(detail), action);
+        }
+    }
+    private record PlannerMachine(Block block, Transit.Machine machine) {}
     private static final int PAGE = 45;
     private final TownyEconomyLaw plugin;
     private final Government government;
     private final Transit transit;
+    private final RailTimetable timetable;
     private final Set<UUID> pendingOpen = new HashSet<>();
 
-    TransitMenu(TownyEconomyLaw plugin, Government government, Transit transit) {
+    TransitMenu(TownyEconomyLaw plugin, Government government, Transit transit, RailTimetable timetable) {
         this.plugin = plugin;
         this.government = government;
         this.transit = transit;
+        this.timetable = timetable;
     }
 
     void routeMap(Player player, Enterprises.Firm firm) {
@@ -59,6 +66,103 @@ final class TransitMenu implements Listener {
             rows.add(new Row(Material.RAIL, (index + 1) + "  ●  " + stop, next, null));
         }
         open(player, route.name(), rows, () -> routeMap(player, firm));
+    }
+
+    void routePlanner(Player player) {
+        routePlanner(player, null);
+    }
+
+    void departures(Player player) {
+        Transit.NetworkStation station = transit.networkStationAt(player.getLocation());
+        if (station == null) departureStations(player, null);
+        else departureBoard(player, station, () -> departureStations(player, null));
+    }
+
+    private void departureStations(Player player, Runnable back) {
+        List<Row> rows = transit.networkStations().stream().sorted(java.util.Comparator
+            .comparing((Transit.NetworkStation station) -> station.station().name())
+            .thenComparing(station -> station.station().ownerCode()).thenComparing(station -> station.station().id()))
+            .map(station -> new Row(Material.RAIL, station.station().name(), "駅ロット " + station.station().ownerCode(),
+                () -> departureBoard(player, station, () -> departureStations(player, back)))).toList();
+        open(player, "発車案内 / 駅を選択", rows, back);
+    }
+
+    private void departureBoard(Player player, Transit.NetworkStation station, Runnable back) {
+        List<Row> rows = new ArrayList<>();
+        rows.add(new Row(Material.COMPASS, "発車案内を更新", "表示時刻は各運行便の起点ワールドの暦です。",
+            () -> departureBoard(player, station, back)));
+        List<RailTimetable.Departure> departures = timetable.departures(station);
+        if (departures.isEmpty()) rows.add(new Row(Material.BARRIER, "発車予定がありません", "", null));
+        for (RailTimetable.Departure departure : departures) {
+            List<String> details = new ArrayList<>();
+            details.add(departure.code() + " / " + departure.route() + " / " + departure.name());
+            details.add(departure.status() + " / " + departure.world() + " の暦");
+            if (departure.delay() > 0) details.add("時刻表 " + RailTimetable.formatTick(departure.time().scheduledTick()));
+            if (!departure.notice().isEmpty()) details.add(departure.notice());
+            Material icon = departure.cancelled() ? Material.BARRIER : departure.delay() > 0 ? Material.CLOCK : Material.MINECART;
+            rows.add(new Row(icon, departure.time().display() + " " + departure.destination() + " 行", details, null));
+        }
+        open(player, "発車案内 / " + station.station().name(), rows, back);
+    }
+
+    private void routePlanner(Player player, PlannerMachine source) {
+        RailPlanner planner = transit.railPlanner();
+        Runnable back = source == null ? null : () -> machine(player, source.block(), source.machine());
+        if (source != null && !source.machine().station().isEmpty()) {
+            RailPlanner.Station origin = transit.machineOrigin(source.block(), source.machine(), planner);
+            plannerDestinations(player, source, planner.search(origin), back);
+            return;
+        }
+        List<Row> rows = planner.origins().stream().map(origin -> new Row(Material.RAIL, origin.name(),
+            "駅ロット " + origin.ownerCode() + " / ここから出発", checkPlanner(player, source, () ->
+                plannerDestinations(player, source, planner.search(origin), () -> routePlanner(player, source))))).toList();
+        open(player, "乗換案内 / 出発駅を選択", rows, checkPlanner(player, source, back));
+    }
+
+    private void plannerDestinations(Player player, PlannerMachine source, RailPlanner.Search search, Runnable back) {
+        List<Row> rows = search.destinations().stream().map(destination -> new Row(Material.RAIL, destination.name(),
+            "駅ロット " + destination.ownerCode() + " / 合計運賃 " + money(search.fare(destination)),
+            checkPlanner(player, source, () -> plannerJourney(player, source, search.journey(destination),
+                () -> plannerDestinations(player, source, search, back))))).toList();
+        open(player, "乗換案内 / 目的駅を選択", rows, checkPlanner(player, source, back));
+    }
+
+    private void plannerJourney(Player player, PlannerMachine source, RailPlanner.Journey journey, Runnable back) {
+        List<Row> rows = new ArrayList<>();
+        rows.add(new Row(Material.COMPASS, "合計運賃 " + money(journey.cents()),
+            List.of(journey.from().name() + " → " + journey.to().name(), "乗換 " + (journey.legs().size() - 1) + " 回"), null));
+        if (source != null) {
+            rows.add(journeyPayment(player, source, journey, false));
+            if (transit.holdsCard(player)) rows.add(journeyPayment(player, source, journey, true));
+        } else {
+            rows.add(new Row(Material.PAPER, "券売機で切符を購入", "汎用券売機の「乗換案内」から購入できます", null));
+        }
+        rows.add(new Row(Material.CLOCK, "運行案内を更新", "遅延と運休の表示を更新します。",
+            checkPlanner(player, source, () -> plannerJourney(player, source, journey, back))));
+        List<List<String>> notices = timetable.journeyNotices(journey);
+        for (int index = 0; index < journey.legs().size(); index++) {
+            RailPlanner.Leg leg = journey.legs().get(index);
+            List<String> details = new ArrayList<>();
+            details.add(leg.code() + " / " + leg.line());
+            details.add(leg.boarding() + " → " + leg.alighting());
+            details.add("運賃 " + money(leg.cents()));
+            details.addAll(notices.get(index));
+            rows.add(new Row(Material.RAIL, (index == 0 ? "出発 " : "乗換 ") + leg.from().name(), details, null));
+        }
+        open(player, "乗換案内 / 経路と運賃", rows, checkPlanner(player, source, back));
+    }
+
+    private Row journeyPayment(Player player, PlannerMachine source, RailPlanner.Journey journey, boolean card) {
+        return new Row(card ? Material.NAME_TAG : Material.EMERALD,
+            card ? "ICカードで切符を一括購入" : "Vault で切符を一括購入",
+            journey.legs().size() + " 枚 / " + money(journey.cents()), checked(player, source.block(), source.machine(), live -> {
+                transit.buyJourney(player, source.block(), live, journey, card);
+                machine(player, source.block(), live);
+            }));
+    }
+
+    private Runnable checkPlanner(Player player, PlannerMachine source, Runnable action) {
+        return source == null ? action : checked(player, source.block(), source.machine(), live -> action.run());
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -101,6 +205,17 @@ final class TransitMenu implements Listener {
             rows.add(new Row(Material.BOOK, "IC残高確認", "現在の残高を表示", checked(player, block, machine, live -> transit.balance(player))));
         } else {
             rows.add(new Row(Material.NAME_TAG, "ICカードのチャージ", "自分のICカードをオフハンドに持って開き直してください", null));
+        }
+        if (machine.type() == Transit.MachineType.TICKET) {
+            rows.add(new Row(Material.COMPASS, "乗換案内", "経路を調べて切符を一括購入",
+                checked(player, block, machine, live -> routePlanner(player, new PlannerMachine(block, live)))));
+            rows.add(new Row(Material.CLOCK, "発車案内", "駅ごとの行先と発車予定",
+                checked(player, block, machine, live -> {
+                    Transit.NetworkStation station = transit.networkStationAt(block.getLocation());
+                    Runnable back = checked(player, block, live, current -> machine(player, block, current));
+                    if (station == null) departureStations(player, back);
+                    else departureBoard(player, station, back);
+                })));
         }
         open(player, machine.firm().code() + (machine.type() == Transit.MachineType.SETTLEMENT ? " のりこし精算機" : " 券売機"), rows, null);
     }
@@ -211,7 +326,7 @@ final class TransitMenu implements Listener {
         ItemStack item = new ItemStack(row.material());
         var meta = item.getItemMeta();
         meta.displayName(line(row.title()));
-        if (!row.detail().isEmpty()) meta.lore(List.of(line(row.detail())));
+        if (!row.detail().isEmpty()) meta.lore(row.detail().stream().map(this::line).toList());
         item.setItemMeta(meta);
         return item;
     }

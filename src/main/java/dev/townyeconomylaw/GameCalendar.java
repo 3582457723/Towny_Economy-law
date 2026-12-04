@@ -49,6 +49,11 @@ final class GameCalendar implements Listener {
         return sample(world).elapsed();
     }
 
+    long elapsedTicks(UUID worldId) {
+        World world = Bukkit.getWorld(worldId);
+        return world == null ? state.data().getLong(ROOT + worldId + ".elapsed") : elapsedTicks(world);
+    }
+
     long day(World world) {
         return elapsedTicks(world) / TICKS_PER_DAY;
     }

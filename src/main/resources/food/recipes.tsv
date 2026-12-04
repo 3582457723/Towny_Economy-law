@@ -1,0 +1,110 @@
+flour	craft	WHEAT
+salt	craft	SAND WATER_BUCKET
+nigari	craft	salt WATER_BUCKET SUGAR
+soy_milk	craft	soybean WATER_BUCKET GLASS_BOTTLE
+silken_tofu	craft	soy_milk nigari
+firm_tofu	craft	silken_tofu PAPER
+stone_tofu	craft	firm_tofu stone_mill
+anko	craft	red_bean SUGAR WATER_BUCKET
+smooth_anko	craft	anko mortar
+ohagi	craft	anko mochi
+mochi	craft	rice mortar pestle
+mitarashi_sauce	craft	soy_sauce SUGAR starch
+dango	craft	rice flour SUGAR
+three_color_dango	craft	dango strawberry matcha_powder
+mitarashi_dango	craft	dango mitarashi_sauce
+zunda	craft	edamame SUGAR mortar
+zunda_mochi	craft	mochi zunda
+kansui	craft	salt WATER_BUCKET GLASS_BOTTLE
+raw_ramen_block	craft	flour kansui EGG
+raw_ramen	craft	raw_ramen_block	4
+ramen_noodles	furnace	raw_ramen
+raw_udon_block	craft	flour flour WATER_BUCKET
+raw_udon	craft	raw_udon_block	4
+udon_noodles	furnace	raw_udon
+raw_soba_block	craft	buckwheat flour WATER_BUCKET
+raw_soba	craft	raw_soba_block	4
+soba_noodles	furnace	raw_soba
+shoyu_ramen	craft	ramen_noodles soy_sauce scallion BOWL
+miso_ramen	craft	ramen_noodles miso scallion BOWL
+tonkotsu_ramen	craft	ramen_noodles pork_bone scallion BOWL
+shio_ramen	craft	ramen_noodles salt scallion BOWL
+tsukimi_ramen	craft	shoyu_ramen EGG
+fried_tofu	furnace	firm_tofu
+udon	craft	udon_noodles soy_sauce BOWL
+tsukimi_udon	craft	udon EGG
+kitsune_udon	craft	udon fried_tofu
+tsukimi_kitsune_udon	craft	kitsune_udon EGG
+soba	craft	soba_noodles soy_sauce BOWL
+kitsune_soba	craft	soba fried_tofu
+tanuki_soba	craft	soba flour sesame
+tsukimi_soba	craft	soba EGG
+grilled_corn	furnace	corn
+butter	craft	cream salt
+yogurt	craft	MILK_BUCKET SUGAR glass_cup
+chilled_cucumber	craft	cucumber ICE knife
+hiyashi_chuka	craft	ramen_noodles chilled_cucumber sesame BOWL
+tantanmen	craft	ramen_noodles sesame miso PORKCHOP BOWL
+mont_blanc	craft	chestnut cream dough kitchen_knife
+cream	craft	MILK_BUCKET GLASS_BOTTLE
+dough	craft	flour EGG butter SUGAR
+roll_cake	craft	dough cream
+shortcake	craft	dough cream strawberry
+chocolate	craft	COCOA_BEANS COCOA_BEANS SUGAR
+dark_chocolate	craft	chocolate COCOA_BEANS
+milk_chocolate	craft	chocolate MILK_BUCKET
+chocolate_cake	craft	dough cream chocolate
+cheese	craft	MILK_BUCKET salt nigari
+cheesecake	craft	dough cheese cream
+cheese_tart	craft	dough cheese
+strawberry_tart	craft	dough strawberry
+starch	craft	POTATO POTATO
+cookie	furnace	dough
+rakugan	craft	starch SUGAR matcha_powder
+matcha	craft	matcha_powder WATER_BUCKET tea_cup
+green_tea	craft	tea_leaves WATER_BUCKET tea_cup teapot
+hojicha	craft	hojicha_leaves WATER_BUCKET tea_cup
+tororo	craft	yam BOWL
+tororo_udon	craft	tororo udon
+tororo_soba	craft	tororo soba
+tororo_rice	craft	tororo rice BOWL
+matcha_cake	craft	dough cream matcha_powder
+roasted_sweet_potato	furnace	sweet_potato
+chilled_tofu	craft	silken_tofu ICE scallion BOWL
+miso	craft	soybean nuka salt
+soy_sauce	craft	soybean flour salt WATER_BUCKET
+miso_soup	craft	miso silken_tofu scallion BOWL pot
+nukazuke_cucumber	craft	cucumber nuka salt barrel	4
+tonkatsu	craft	COOKED_PORKCHOP flour EGG frying_pan
+lotus_tempura	craft	lotus_root flour EGG
+fried_shrimp	craft	shrimp flour BREAD
+shrimp_tempura	craft	shrimp flour EGG
+fried_scallop	craft	scallop flour BREAD
+eggplant_tempura	craft	eggplant flour EGG
+white_fish_tempura	craft	COD flour EGG
+daifuku	craft	mochi smooth_anko
+kusa_mochi	craft	mochi green_tea
+manju	craft	flour anko EGG
+senbei	furnace	mochi
+konpeito	craft	SUGAR SUGAR SUGAR
+monaka	craft	senbei smooth_anko
+dorayaki	craft	roll_cake anko
+yokan	craft	smooth_anko starch SUGAR
+grilled_saury	furnace	saury
+amazake	craft	rice SUGAR WATER_BUCKET mug
+nuka	craft	rice
+pot	craft	IRON_NUGGET IRON_NUGGET IRON_NUGGET BOWL
+frying_pan	craft	IRON_INGOT STICK
+kitchen_knife	craft	IRON_INGOT STICK STICK
+knife	craft	FLINT STICK
+matcha_powder	craft	tea_leaves stone_mill
+teapot	craft	BRICK BRICK FLINT BOWL
+pestle	craft	STICK STICK OAK_PLANKS
+mortar	craft	OAK_PLANKS OAK_PLANKS BOWL
+stone_mill	craft	STONE STONE STONE STICK
+glass_cup	craft	GLASS_PANE GLASS_PANE
+tea_cup	craft	BRICK BRICK
+mug	craft	BRICK BRICK BRICK
+hojicha_leaves	furnace	tea_leaves
+tea_leaves	craft	HERB_TEA_LEAVES
+barrel	craft	OAK_PLANKS OAK_PLANKS OAK_PLANKS OAK_PLANKS IRON_NUGGET

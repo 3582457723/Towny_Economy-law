@@ -5,8 +5,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.random.RandomGenerator;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -30,6 +32,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityBreedEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
 import org.bukkit.event.player.PlayerInputEvent;
@@ -71,8 +74,10 @@ final class GameFoxes implements Listener {
     private final Map<UUID, Integer> sparHits = new HashMap<>();
     private final Set<UUID> bedSleep = new HashSet<>();
     private final Set<UUID> sprintInputs = new HashSet<>();
-    private final RandomGenerator random = RandomGenerator.getDefault();
+    private final RandomGenerator random = new Random();
     private long seconds;
+    private FoxRescue rescue;
+    private FoxBreeding breeding;
 
     GameFoxes(TownyEconomyLaw plugin, Government government, GameHerbs herbs, GameIllness illness, GameCalendar calendar) {
         this.plugin = plugin;
@@ -86,6 +91,15 @@ final class GameFoxes implements Listener {
         preferredClockKey = new NamespacedKey(plugin, "fox_preferred_clock");
         sampledWorldKey = new NamespacedKey(plugin, "fox_sampled_world");
         sampledDayKey = new NamespacedKey(plugin, "fox_sampled_day");
+    }
+
+    void attachRescue(FoxRescue rescue) {
+        this.rescue = rescue;
+        loadExisting();
+    }
+
+    void attachBreeding(FoodCatalog food, GameCalendar calendar, Function<ItemStack, String> accessory) {
+        breeding = new FoxBreeding(plugin, this, food, calendar, accessory, random);
     }
 
     void loadExisting() {
@@ -104,7 +118,10 @@ final class GameFoxes implements Listener {
     @EventHandler
     public void unload(EntitiesUnloadEvent event) {
         for (Entity entity : event.getEntities()) {
-            if (entity instanceof Fox fox) untrack(fox);
+            if (entity instanceof Fox fox) {
+                if (rescue != null) rescue.unload(fox);
+                untrack(fox);
+            }
         }
     }
 
@@ -118,7 +135,18 @@ final class GameFoxes implements Listener {
         if (!(event.getRightClicked() instanceof Fox fox) || event.getHand() != EquipmentSlot.HAND) return;
         Player player = event.getPlayer();
         if (!canUse(player)) return;
+        if (protectedByRescue(fox)) {
+            event.setCancelled(true);
+            if (player.getUniqueId().equals(owner(fox))) player.sendMessage("保護中のキツネは /tel fox recover で回収できます。");
+            return;
+        }
         ItemStack hand = player.getInventory().getItemInMainHand();
+        FoxBreeding.Action action = breeding == null ? null : breeding.action(hand);
+        if (action != null) {
+            event.setCancelled(true);
+            plugin.run(player, () -> breeding.interact(player, fox, action));
+            return;
+        }
         GameHerbs.Kind kind = herbs.kind(hand);
         boolean food = hand.getType() == Material.SWEET_BERRIES || hand.getType() == Material.COOKED_CHICKEN;
         UUID owner = owner(fox);
@@ -150,6 +178,15 @@ final class GameFoxes implements Listener {
             plugin.run(player, () -> name(player, fox, hand));
         } else if (food) {
             feed(player, fox, false);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void vanillaBreed(EntityBreedEvent event) {
+        if (breeding == null || !(event.getEntity() instanceof Fox)) return;
+        if ((event.getMother() instanceof Fox mother && owner(mother) != null)
+            || (event.getFather() instanceof Fox father && owner(father) != null)) {
+            event.setCancelled(true);
         }
     }
 
@@ -193,7 +230,11 @@ final class GameFoxes implements Listener {
         heart(fox);
     }
 
-    private void tame(Player player, Fox fox) {
+    void feedBreedingFood(Player player, Fox fox) {
+        feed(player, fox, false);
+    }
+
+    void tame(Player player, Fox fox) {
         var data = fox.getPersistentDataContainer();
         data.set(ownerKey, PersistentDataType.STRING, player.getUniqueId().toString());
         data.set(rankKey, PersistentDataType.INTEGER, 1);
@@ -216,6 +257,7 @@ final class GameFoxes implements Listener {
         fox.customName(name);
         fox.setCustomNameVisible(true);
         consume(player);
+        if (rescue != null) rescue.observe(fox);
         player.sendMessage("キツネに名前を付けました。 " + plain(name));
     }
 
@@ -272,6 +314,7 @@ final class GameFoxes implements Listener {
     }
 
     private void recall(Player player, Fox fox) {
+        require(!protectedByRescue(fox), "保護中のキツネは現地で /tel fox recover を実行してください。");
         wake(fox);
         fox.setSitting(false);
         clearIntent(fox);
@@ -311,8 +354,10 @@ final class GameFoxes implements Listener {
         int days = immunity(fox);
         player.sendMessage("キツネ " + (fox.customName() == null ? "未命名" : plain(fox.customName()))
             + " / 飼い主 " + player.getName() + " / 好感度 " + displayAffection(affection(fox, owner)));
+        player.sendMessage("個体 ID " + fox.getUniqueId());
         player.sendMessage("社会順位 " + rank(fox) + (fox.equals(leader) ? "（群れのリーダー）" : "")
             + " / 寄生生物に対する免疫 " + (days == 0 ? "なし" : "残り " + days + "ゲーム日"));
+        if (breeding != null) breeding.showCoat(player, fox);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -354,13 +399,13 @@ final class GameFoxes implements Listener {
 
     private boolean allowed(Fox fox, Entity target) {
         Intent intent = intents.get(fox.getUniqueId());
-        return intent != null && seconds < intent.until() && intent.target().equals(target.getUniqueId());
+        return !protectedByRescue(fox) && intent != null && seconds < intent.until() && intent.target().equals(target.getUniqueId());
     }
 
     private void react(Player player, Mob target) {
         if (!canUse(player) || player.isSleeping() || (target instanceof Fox fox && player.getUniqueId().equals(owner(fox)))) return;
         for (Fox fox : owned(player.getUniqueId())) {
-            if (!fox.getWorld().equals(target.getWorld()) || fox.getLocation().distanceSquared(target.getLocation()) > DEFENSE_RADIUS * DEFENSE_RADIUS) continue;
+            if (protectedByRescue(fox) || !fox.getWorld().equals(target.getWorld()) || fox.getLocation().distanceSquared(target.getLocation()) > DEFENSE_RADIUS * DEFENSE_RADIUS) continue;
             wake(fox);
             fox.setSitting(false);
             engage(fox, target, false);
@@ -405,6 +450,8 @@ final class GameFoxes implements Listener {
         for (UUID id : List.copyOf(pets.keySet())) {
             Player owner = Bukkit.getPlayer(id);
             List<Fox> owned = owned(id);
+            if (breeding != null) owned.forEach(breeding::updateCoat);
+            owned = owned.stream().filter(fox -> !protectedByRescue(fox)).toList();
             Fox bedLeader = owner != null && owner.isSleeping()
                 ? leader(owned.stream().filter(fox -> nearby(owner, fox, DEFENSE_RADIUS)).toList()) : null;
             for (Fox fox : owned) {
@@ -514,7 +561,7 @@ final class GameFoxes implements Listener {
         return fox.getPersistentDataContainer().getOrDefault(rankKey, PersistentDataType.INTEGER, 0);
     }
 
-    private UUID owner(Fox fox) {
+    UUID owner(Fox fox) {
         String value = fox.getPersistentDataContainer().get(ownerKey, PersistentDataType.STRING);
         return value == null ? null : UUID.fromString(value);
     }
@@ -541,7 +588,15 @@ final class GameFoxes implements Listener {
 
     private void track(Fox fox) {
         UUID owner = owner(fox);
-        if (owner != null) pets.computeIfAbsent(owner, key -> new HashSet<>()).add(fox.getUniqueId());
+        if (owner != null) {
+            pets.computeIfAbsent(owner, key -> new HashSet<>()).add(fox.getUniqueId());
+            if (breeding != null) breeding.updateCoat(fox);
+            if (rescue != null) rescue.observe(fox);
+        }
+    }
+
+    boolean protectedByRescue(Fox fox) {
+        return rescue != null && rescue.held(fox);
     }
 
     private void untrack(Fox fox) {
@@ -574,7 +629,7 @@ final class GameFoxes implements Listener {
             || herbs.kind(player.getInventory().getItemInOffHand()) == GameHerbs.Kind.GLOVES;
     }
 
-    private void consume(Player player) {
+    void consume(Player player) {
         if (player.getGameMode() == GameMode.CREATIVE) return;
         ItemStack item = player.getInventory().getItemInMainHand();
         if (item.getAmount() <= 1) player.getInventory().setItemInMainHand(new ItemStack(Material.AIR));

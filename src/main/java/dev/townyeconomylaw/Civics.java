@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
@@ -30,6 +31,7 @@ final class Civics {
     }
 
     record Entry(String id, String title, String body, String penalty, String note) {}
+    record LawChange(Document type, String action, String title, long changedAt) {}
     record Party(String code, String name, String owner, int members) {}
     record BallotChoice(String value, String label, boolean selected) {}
     record Ballot(String id, String type, String content, String status, boolean open, boolean entitled,
@@ -37,6 +39,7 @@ final class Civics {
 
     private static final List<String> MDSA = List.of("君主", "一党", "民主", "限定民主", "君民主", "限定民主と君主");
     private static final List<String> EA = List.of("無し", "政党", "限定民主", "民主");
+    private static final int LAW_HISTORY_LIMIT = 50;
     static final List<String> ELECTION_TYPES = List.of("総選挙", "国事選挙", "議席選挙");
 
     private final State state;
@@ -89,7 +92,8 @@ final class Civics {
         Integrations.Nation nation = type == Document.REGULATION ? null : government.citizenship(player);
         Integrations.Town town = type == Document.REGULATION ? requireTown(player) : null;
         if (town != null) require(player.getUniqueId().equals(town.mayor()), "町長のみ条例を変更できます。");
-        String root = (town == null ? nationPath(nation) : townsPath(town.id())) + "." + type.path;
+        String scope = town == null ? nationPath(nation) : townsPath(town.id());
+        String root = scope + "." + type.path;
         if (type == Document.LAW && action.equals("remove") && state.keys(nationPath(nation) + ".laws").contains(selector)) {
             changeLegacyLaw(player, selector, null);
             return;
@@ -99,7 +103,7 @@ final class Civics {
         String path = root + "." + id;
 
         if (nation == null || legislativeDirect(player, nation)) {
-            state.transaction(undo -> writeDocument(path, action, fields));
+            state.transaction(undo -> writeDocument(scope, type, id, action, fields));
             player.sendMessage(type.label + "を更新しました。 " + id);
             return;
         }
@@ -122,11 +126,12 @@ final class Civics {
 
     void changeLegacyLaw(Player actor, String id, String text) {
         Integrations.Nation nation = government.citizenship(actor);
-        String path = nationPath(nation) + ".laws." + id;
+        String scope = nationPath(nation);
+        String path = scope + ".laws." + id;
         String before = data().getString(path);
         require(text != null || before != null, "法律が見つかりません。");
         if (legislativeDirect(actor, nation)) {
-            state.transaction(undo -> data().set(path, text));
+            state.transaction(undo -> writeLegacyLaw(scope, id, before, text));
             actor.sendMessage("法律を更新しました。");
             return;
         }
@@ -156,9 +161,12 @@ final class Civics {
         };
     }
 
-    private void writeDocument(String path, String action, List<String> fields) {
+    private void writeDocument(String scope, Document type, String id, String action, List<String> fields) {
+        String path = scope + "." + type.path + "." + id;
         if (action.equals("remove")) {
+            String title = data().getString(path + ".title", id);
             data().set(path, null);
+            recordLawChange(scope, type, action, title);
             return;
         }
         data().set(path + ".title", fields.get(0));
@@ -166,6 +174,39 @@ final class Civics {
         data().set(path + ".penalty", fields.get(2));
         data().set(path + ".note", fields.get(3));
         data().set(path + ".revision", UUID.randomUUID().toString());
+        recordLawChange(scope, type, action, fields.getFirst());
+    }
+
+    private void writeLegacyLaw(String scope, String id, String before, String replacement) {
+        data().set(scope + ".laws." + id, replacement);
+        if (Objects.equals(before, replacement)) return;
+        String action = replacement == null ? "remove" : before == null ? "add" : "edit";
+        recordLawChange(scope, Document.LAW, action, id);
+    }
+
+    private void recordLawChange(String scope, Document type, String action, String title) {
+        String root = scope + ".law-changes";
+        String path = root + "." + UUID.randomUUID();
+        data().set(path + ".type", type.name());
+        data().set(path + ".action", action);
+        data().set(path + ".title", title);
+        data().set(path + ".changed-at", System.currentTimeMillis());
+        if (state.keys(root).size() > LAW_HISTORY_LIMIT) {
+            lawChangePaths(root).stream().skip(LAW_HISTORY_LIMIT).forEach(expired -> data().set(expired, null));
+        }
+    }
+
+    List<LawChange> lawChanges(Player player, boolean national) {
+        String scope = national ? nationPath(government.citizenship(player)) : townsPath(requireTown(player).id());
+        return lawChangePaths(scope + ".law-changes").stream().map(path -> new LawChange(
+            Document.valueOf(data().getString(path + ".type")), data().getString(path + ".action"),
+            data().getString(path + ".title"), data().getLong(path + ".changed-at"))).toList();
+    }
+
+    private List<String> lawChangePaths(String root) {
+        return state.keys(root).stream().map(id -> root + "." + id)
+            .sorted(Comparator.comparingLong((String path) -> data().getLong(path + ".changed-at")).reversed())
+            .toList();
     }
 
     private String find(String root, String selector) {
@@ -457,10 +498,11 @@ final class Civics {
         String legacy = data().getString(ballot + ".legacy-law");
         if (legacy != null) {
             String path = nationPath(country) + ".laws." + legacy;
-            if (!java.util.Objects.equals(data().getString(path), data().getString(ballot + ".legacy-before"))) {
+            String before = data().getString(path);
+            if (!Objects.equals(before, data().getString(ballot + ".legacy-before"))) {
                 return "可決・対象変更済み";
             }
-            data().set(path, data().getString(ballot + ".legacy-text"));
+            writeLegacyLaw(nationPath(country), legacy, before, data().getString(ballot + ".legacy-text"));
         }
         String document = data().getString(ballot + ".document");
         if (document != null) {
@@ -478,7 +520,7 @@ final class Civics {
                     return "可決・同名法令が存在";
                 }
             }
-            writeDocument(path, action, fields);
+            writeDocument(nationPath(country), type, id, action, fields);
         }
         String kind = data().getString(ballot + ".territory-kind");
         if (kind != null) {

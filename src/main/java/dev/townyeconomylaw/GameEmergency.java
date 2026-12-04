@@ -22,6 +22,8 @@ import org.bukkit.event.player.PlayerTeleportEvent;
 import static dev.townyeconomylaw.State.require;
 
 final class GameEmergency implements Listener {
+    record Notice(String type, String announcement, boolean locked) {}
+
     private record Jurisdiction(boolean national, UUID id, String name) {
         String path() {
             return "emergencies." + (national ? "nation." : "town.") + id;
@@ -144,12 +146,10 @@ final class GameEmergency implements Listener {
     }
 
     private void status(Player actor, Jurisdiction jurisdiction) {
-        String emergency = jurisdiction.path() + ".emergency";
-        String type = data().getString(emergency + ".type");
-        actor.sendMessage("[" + jurisdiction.name() + "] " + (type == null ? "発令中の緊急事態なし" : Emergency.valueOf(type).display)
-            + " / ロックダウン " + (locked(jurisdiction) ? "on" : "off"));
-        String notice = data().getString(emergency + ".notice");
-        if (notice != null) actor.sendMessage(notice);
+        Notice notice = notice(jurisdiction);
+        actor.sendMessage("[" + jurisdiction.name() + "] " + (notice.type() == null ? "発令中の緊急事態なし" : notice.type())
+            + " / ロックダウン " + (notice.locked() ? "on" : "off"));
+        if (notice.announcement() != null) actor.sendMessage(notice.announcement());
         var cases = new EnumMap<GameIllness.Kind, Integer>(GameIllness.Kind.class);
         for (Player resident : Bukkit.getOnlinePlayers()) {
             if (belongs(resident, jurisdiction)) {
@@ -158,6 +158,16 @@ final class GameEmergency implements Listener {
         }
         if (!cases.isEmpty()) actor.sendMessage("オンライン住民の症例 / " + String.join("、", cases.entrySet().stream()
             .map(entry -> entry.getKey().label() + " " + entry.getValue() + "人").toList()));
+    }
+
+    Notice notice(boolean national, UUID id) {
+        return notice(new Jurisdiction(national, id, ""));
+    }
+
+    private Notice notice(Jurisdiction jurisdiction) {
+        String emergency = jurisdiction.path() + ".emergency";
+        String type = data().getString(emergency + ".type");
+        return new Notice(type == null ? null : Emergency.valueOf(type).display, data().getString(emergency + ".notice"), locked(jurisdiction));
     }
 
     private void announce(Player actor, Jurisdiction jurisdiction, String announcement) {

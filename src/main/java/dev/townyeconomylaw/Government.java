@@ -136,26 +136,40 @@ final class Government {
 
     long jail(Player actor, Player target, int minutes, String lawId, Wanted wanted) {
         Integrations.Nation nation = authorize(actor, Role.WARDEN);
-        Integrations.Nation subjectNation = api.nation(target.getUniqueId());
         require(!actor.equals(target), "自分を拘禁することはできません。");
-        require(subjectNation != null && nation.id().equals(subjectNation.id()), "自国の住民のみ拘禁できます。");
-        require(!jailed(target), "すでに拘禁されています。");
+        requireJailTarget(nation, target);
         require(data().contains(prefix(nation) + ".laws." + lawId)
             || data().contains(prefix(nation) + ".statutes." + lawId), "適用する法律が見つかりません。");
         Location anchor = activePlot(nation, Plot.JAIL);
-        String plotKey = api.plotKey(anchor);
-        String path = jailPath(target);
         long[] reward = {0};
         state.transaction(undo -> {
-            saveLocation(path, anchor, plotKey);
-            data().set(path + ".until", System.currentTimeMillis() + minutes * 60_000L);
-            data().set(path + ".nation", nation.id().toString());
-            data().set(path + ".law", lawId);
-            data().set(path + ".officer", actor.getUniqueId().toString());
+            writeJail(nation, actor.getUniqueId(), target, minutes, lawId, anchor);
             reward[0] = wanted.capture(nation, actor, target, undo);
         });
         target.sendMessage("拘禁されました。 " + minutes + " 分 / 適用法 " + lawId);
         return reward[0];
+    }
+
+    // Used inside the court's execution transaction, with the court's recorded law.
+    void recordJail(Integrations.Nation nation, UUID officer, OfflinePlayer target, int minutes, String lawId) {
+        require(!officer.equals(target.getUniqueId()), "自分を拘禁することはできません。");
+        requireJailTarget(nation, target);
+        writeJail(nation, officer, target, minutes, lawId, activePlot(nation, Plot.JAIL));
+    }
+
+    private void requireJailTarget(Integrations.Nation nation, OfflinePlayer target) {
+        Integrations.Nation subjectNation = api.nation(target.getUniqueId());
+        require(subjectNation != null && nation.id().equals(subjectNation.id()), "自国の住民のみ拘禁できます。");
+        require(!jailed(target), "すでに拘禁されています。");
+    }
+
+    private void writeJail(Integrations.Nation nation, UUID officer, OfflinePlayer target, int minutes, String lawId, Location anchor) {
+        String path = jailPath(target);
+        saveLocation(path, anchor, api.plotKey(anchor));
+        data().set(path + ".until", System.currentTimeMillis() + minutes * 60_000L);
+        data().set(path + ".nation", nation.id().toString());
+        data().set(path + ".law", lawId);
+        data().set(path + ".officer", officer.toString());
     }
 
     void release(CommandSender actor, OfflinePlayer target) {
