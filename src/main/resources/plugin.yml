@@ -1,5 +1,5 @@
 name: TownyEconomyLaw
-version: 1.2.0
+version: 1.2.1
 main: dev.townyeconomylaw.TownyEconomyLaw
 api-version: '1.21.11'
 depend: [Towny, Vault]

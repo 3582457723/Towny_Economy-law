@@ -50,14 +50,12 @@ jobs:
           cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
           Purpur 1.21.11 / Java 21 用の TownyEconomyLaw です。Towny、Vault、小数第2位対応の Vault 経済プロバイダーが必要です。
 
-          - 裁判・事件管理、国・町の掲示板、住民請願
-          - 複数社をまたぐ鉄道の乗換案内、切符の一括購入、時刻表・発車案内
-          - 観光スタンプラリー、作物の産地ブランドと季節市
-          - 食品、調理器具、正月用品、Vault でお年玉を入れられるポチ袋
-          - 迷子のキツネの保護、油揚げでの繁殖、白狐と毛色を保つ装飾品
-          - `jdk.random` のない Java 21 構成でキツネ機能の初期化中に停止する問題を修正
+          - 全7コマンドの実行処理とタブ補完を起動時に明示的に登録しました。
+          - `/tel nation`、`/tel plot`、`/company`、`/corporation` などの下位操作にタブ補完を追加しました。入力欄に応じて町名・国名・企業コードなどが表示されます。
+          - `/tel` に同名コマンドがある場合は `/townyeconomylaw:tel help` で TownyEconomyLaw のコマンドを確認できます。
+          - 企業コードが `INFO` でも `/tel borrow INFO <金額>` で借入できるように修正しました。
 
-          JAR はサーバーの `plugins/` に入れてください。64×64 テクスチャと3Dモデルを含む `towny-economy-law-resources.zip` は、クライアントの `resourcepacks/` に入れて有効にしてください。コマンドとレシピは README を参照してください。
+          更新する場合はサーバーを停止し、`plugins/` の既存 JAR をこの JAR に差し替えて起動してください。追加アイテムの外観には `towny-economy-law-resources.zip` をクライアントの `resourcepacks/` に入れて有効にしてください。
           NOTES
           gh release create "$GITHUB_REF_NAME" "target/towny-economy-law-$version.jar" "target/towny-economy-law-resources.zip" \
             --verify-tag --title "TownyEconomyLaw $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"

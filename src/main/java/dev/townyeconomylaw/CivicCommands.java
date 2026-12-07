@@ -13,6 +13,59 @@ import static dev.townyeconomylaw.Input.value;
 import static dev.townyeconomylaw.State.require;
 
 final class CivicCommands {
+    static final String COMPLETIONS = """
+        nation set MDSA 君主|一党|民主|限定民主|君民主|限定民主と君主
+        nation set EA 無し|政党|限定民主|民主
+        nation set PFPP|basic_income
+        nation constitution|law add|remove
+        nation election GUI|list|show|stand
+        nation election start * 総選挙|国事選挙|議席選挙
+        nation election vote * yes|no
+        nation election vote * @player
+        nation impeachment|no_confidence start @player
+        nation passport|visa list
+        nation passport|visa agree|deny|revoke @player
+        nation tariffs
+        nation fta list
+        nation fta offer|accept|revoke @nation
+        nation border open|visa|status
+        nation reaty|treaty create|accept|remove|list|show @nation
+        nation alliance create|leave|join_request|info|list
+        nation alliance request list
+        nation alliance request accept|deny @nation
+        nation alliance kick|ban|unban @nation
+        nation alliance set clause duty-free|NBC|ACP on|off
+        nation alliance add|remove NBC_exeption|NBC_exception @nation
+        nation alliance rules create|remove|change|list
+        nation ES list
+        nation ES add|revoke @nation
+        nation wanted list
+        nation wanted create|revoke @player
+        nation spy list
+        nation spy hire|fire @player
+        nation|town lockdown on|off|status
+        nation|town emergency status|clear
+        nation emergency declare crisis|illness|pandemic|martial_law|危機|病気|パンデミック|戒厳令
+        town emergency declare crisis|illness|pandemic|危機|病気|パンデミック
+        nation puppet status|rebel
+        nation puppet join|release @nation
+        town regulations add|edit|remove
+        job set @player judge|prosecutor|policeman|politician
+        plot set jail|courthouse|courtroom|police|legislature|religious
+        plot show
+        plot rent show|accept|leave
+        plot rent add|set|remove @player
+        plot religious set|show|list|remove
+        plot puppet create * @player
+        plot puppet annex|add @nation
+        plot decentralization create * @player
+        plot decentralization add|remove @town
+        plot decentralization rebel
+        political_party|potilical_party GUI|remove|join|leave|bank|deposit|withdrawal|history|grant
+        political_party|potilical_party create * * @player
+        political_party|potilical_party add @player
+        """;
+
     private final Civics civics;
     private final Government government;
     private final Territory territory;

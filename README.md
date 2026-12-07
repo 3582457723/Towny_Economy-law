@@ -6,10 +6,12 @@ Minecraft **Purpur 1.21.11 / Java 21** 向けの経済・司法プラグイン�
 
 1. サーバーに 1.21.11 対応版の **Towny**、**Vault**、および Vault に登録する経済プラグインを入れます。経済プロバイダーは小数第2位までの入出金に対応する必要があります。
 2. ショップ価格を調べる場合は **QuickShop-Hikari** または **QuickShop（Reremake 系）** を入れます。
-3. GitHub Releases の添付ファイル `towny-economy-law-1.2.0.jar` をサーバーの `plugins/` に入れ、起動します。`/tel help` でコマンドを表示できます。
+3. GitHub Releases の添付ファイル `towny-economy-law-1.2.1.jar` をサーバーの `plugins/` に入れ、起動します。`/tel help` でコマンドを表示できます。
 4. 追加アイテムとブロックの外観を表示するには、同じリリースの `towny-economy-law-resources.zip` を Minecraft Java 1.21.11 クライアントの `resourcepacks/` に入れて有効にします。
 
-JDK 21 と Maven で `mvn clean verify` を実行すると、コンパイル済みの Java クラスと `plugin.yml` を含む `target/towny-economy-law-1.2.0.jar` が生成されます。通常の Maven ビルドは Maven Central と `repo.purpurmc.org` に接続します。
+JDK 21 と Maven で `mvn clean verify` を実行すると、コンパイル済みの Java クラスと `plugin.yml` を含む `target/towny-economy-law-1.2.1.jar` が生成されます。通常の Maven ビルドは Maven Central と `repo.purpurmc.org` に接続します。
+
+`/tel help` で機能一覧を表示します。`/tel nation `、`/tel plot `、`/company train ` など、コマンドの途中でも Tab キーで次の操作を確認できます。同名コマンドがあるサーバーでは、`/townyeconomylaw:tel help`、`/townyeconomylaw:company help`、`/townyeconomylaw:corporation help` のようにプラグイン名を付けて実行できます。
 
 ## ショップと市場
 

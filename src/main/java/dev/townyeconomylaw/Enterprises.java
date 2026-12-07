@@ -48,6 +48,12 @@ final class Enterprises {
         return firm;
     }
 
+    List<String> completionCodes(Kind kind) {
+        return state.keys("enterprises").stream().map(this::get)
+            .filter(firm -> firm != null && (kind == null || firm.kind() == kind))
+            .map(Firm::code).sorted().toList();
+    }
+
     void create(Player player, Kind kind, String name, String code) {
         verifyCode(code, null);
         Firm firm = new Firm(UUID.randomUUID().toString(), name, code, kind, player.getUniqueId());

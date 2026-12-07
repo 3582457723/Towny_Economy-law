@@ -9,6 +9,38 @@ import static dev.townyeconomylaw.Input.knownPlayer;
 import static dev.townyeconomylaw.State.require;
 
 final class EnterpriseCommands {
+    static final String COMPLETIONS = """
+        help|list|create|collect
+        remove * @firm
+        edit|leave|join|use @firm
+        invite|transfer @player
+        plot claim|unclaim|add_lot|reject_lot|reject_lo
+        plot lot show
+        plot lot set name|station|branch|headquarter|port
+        plot lot share @code
+        train route create|add
+        train timetable list|delay|cancel|resume|remove
+        train timetable set * * forward|reverse
+        station set price
+        station rail set|remove
+        machine|settlement set|remove
+        gate remove
+        gate set both|entry|exit
+        set interest
+        loan fund|withdraw|info
+        """;
+
+    static final String TEL_COMPLETIONS = """
+        train_route @code
+        train_planner|departures gui
+        ic balance|charge
+        ticket use
+        coupler
+        borrow info
+        borrow @code
+        repayment @code
+        """;
+
     private final Enterprises firms;
     private final EnterpriseLots lots;
     private final Transit transit;
@@ -169,7 +201,7 @@ final class EnterpriseCommands {
 
     void borrow(Player player, String[] args) {
         String operation = Input.value(args, 1);
-        if (operation.equalsIgnoreCase("info")) loans.borrowerInfo(player);
+        if (args.length == 2 && operation.equalsIgnoreCase("info")) loans.borrowerInfo(player);
         else loans.borrow(player, firms.byCode(checkedCode(operation)), amount(Input.value(args, 2)));
     }
 

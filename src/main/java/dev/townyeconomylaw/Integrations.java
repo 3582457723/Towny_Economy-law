@@ -80,6 +80,12 @@ final class Integrations {
         return nation(call(towny, "getNation", String.class, name));
     }
 
+    List<String> territoryNames(boolean national) {
+        Object territories = call(towny, national ? "getNations" : "getTowns");
+        return ((Collection<?>) territories).stream().map(territory -> (String) call(territory, "getName"))
+            .sorted(String.CASE_INSENSITIVE_ORDER).toList();
+    }
+
     Nation nationById(UUID id) {
         return nation(call(towny, "getNation", UUID.class, id));
     }

@@ -8,6 +8,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -37,6 +38,7 @@ public class TownyEconomyLaw extends JavaPlugin {
     private Petitions petitions;
     private PetitionMenu petitionMenu;
     private StampRallyMenu stampRallyMenu;
+    private Enterprises firms;
     private EnterpriseCommands enterpriseCommands;
     private TransitMenu transitMenu;
     private StationRails stationRails;
@@ -125,7 +127,7 @@ public class TownyEconomyLaw extends JavaPlugin {
             getServer().getScheduler().runTaskTimer(this, basicIncome::tick, 20L, 20L * 60);
             getServer().getScheduler().runTaskTimer(this, rent::tick, 20L, 20L * 60);
             getServer().getScheduler().runTaskTimer(this, spies::tick, 20L, 20L * 60);
-            Enterprises firms = new Enterprises(state, api);
+            firms = new Enterprises(state, api);
             EnterpriseLots lots = new EnterpriseLots(state, api, firms);
             Transit transit = new Transit(this, state, api, firms, lots);
             RailTimetable timetable = new RailTimetable(state, firms, transit, calendar);
@@ -172,12 +174,24 @@ public class TownyEconomyLaw extends JavaPlugin {
             getServer().getPluginManager().registerEvents(menus, this);
             getServer().getPluginManager().registerEvents(shopMenu, this);
             getServer().getPluginManager().registerEvents(jail, this);
+            bindCommands();
             getServer().getScheduler().runTaskTimer(this, menus::tick, 1L, 1L);
             getServer().getScheduler().runTaskTimer(this, auctions::finishExpired, 1L, 20L);
             getServer().getScheduler().runTaskTimer(this, jail::enforce, 1L, 10L);
         } catch (Exception error) {
             getLogger().log(Level.SEVERE, "TownyEconomyLaw could not start", error);
             getServer().getPluginManager().disablePlugin(this);
+        }
+    }
+
+    private void bindCommands() {
+        for (String name : getDescription().getCommands().keySet()) {
+            PluginCommand command = getCommand(name);
+            if (command == null || command.getPlugin() != this) {
+                throw new IllegalStateException("TownyEconomyLaw command could not be registered: " + name);
+            }
+            command.setExecutor(this);
+            command.setTabCompleter(this);
         }
     }
 
@@ -197,7 +211,9 @@ public class TownyEconomyLaw extends JavaPlugin {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player player)) {
-            if (command.getName().equals("tel") && args.length > 0 && args[0].equalsIgnoreCase("illness")) {
+            if (command.getName().equals("tel") && (args.length == 0 || args[0].equalsIgnoreCase("help"))) {
+                help(sender, args.length > 1 ? action(args, 1) : "");
+            } else if (command.getName().equals("tel") && args[0].equalsIgnoreCase("illness")) {
                 run(sender, () -> illness(sender, args));
             } else if (command.getName().equals("tel") && args.length == 3
                     && action(args, 0).equals("jail") && action(args, 1).equals("release")) {
@@ -240,46 +256,27 @@ public class TownyEconomyLaw extends JavaPlugin {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        if (!(sender instanceof Player player) || government.jailed(player)) return List.of();
-        if ((command.getName().equals("company") || command.getName().equals("corporation"))
-                && args.length > 1 && action(args, 0).equals("train")) {
-            String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
-            if (args.length == 2) return List.of("route", "timetable").stream().filter(item -> item.startsWith(prefix)).toList();
-            if (args.length == 3 && action(args, 1).equals("timetable")) {
-                return List.of("set", "list", "delay", "cancel", "resume", "remove").stream()
-                    .filter(item -> item.startsWith(prefix)).toList();
-            }
+        if (!command.testPermissionSilent(sender)) return List.of();
+        String root = command.getName();
+        boolean illnessAdmin = sender.hasPermission("townyeconomylaw.illness.manage");
+        if (!(sender instanceof Player player)) {
+            return CommandCompletions.console(root, args, name -> completionValues(sender, root, name),
+                illnessAdmin, sender.hasPermission("townyeconomylaw.jail.override"));
         }
-        if (command.getName().equals("tel") && args.length == 2) {
-            List<String> options = switch (action(args, 0)) {
-                case "court" -> List.of("gui", "create", "charge", "judge", "execute", "show");
-                case "bulletin", "train_planner", "departures" -> List.of("gui");
-                case "petition" -> List.of("gui", "draft", "submit", "sign", "decide", "show");
-                case "stamp", "stamp_rally" -> List.of("gui", "create", "add", "publish", "archive", "join", "collect", "reward", "show");
-                case "seasonal" -> List.of("gui", "open", "close", "sell", "buy", "cancel", "claim", "inspect");
-                case "newyear" -> List.of("pochi");
-                case "fox" -> List.of("call", "info", "lost", "found", "recover", "lost_list", "lost_cancel", "reward");
-                default -> List.of();
-            };
-            String prefix = args[1].toLowerCase(Locale.ROOT);
-            return options.stream().filter(option -> option.startsWith(prefix)).toList();
-        }
-        if (args.length != 1) return List.of();
-        String prefix = args[0].toLowerCase(Locale.ROOT);
-        if (command.getName().equals("shopaverage")) return "hand".startsWith(prefix) ? List.of("hand") : List.of();
-        if (command.getName().equals("election") || command.getName().equals("approval_rating")) return "gui".startsWith(prefix) ? List.of("GUI") : List.of();
-        if (command.getName().equals("request")) {
-            return List.of("passport", "visa", "status").stream().filter(item -> item.startsWith(prefix)).toList();
-        }
-        if (command.getName().equals("company") || command.getName().equals("corporation")) {
-            return List.of("help", "list", "create", "remove", "edit", "use", "invite", "join", "leave",
-                "transfer", "plot", "train", "station", "machine", "settlement", "gate", "collect", "set", "loan").stream().filter(item -> item.startsWith(prefix)).toList();
-        }
-        return List.of("help", "market", "buy", "sell", "company", "crypto", "auction", "bank",
-            "law", "role", "tax", "plot", "court", "jail", "nation", "town", "bulletin", "job", "constitution", "regulations",
-            "political_party", "train_route", "train_planner", "ic", "ticket", "coupler", "borrow", "repayment", "blackmarket",
-            "chat", "season", "illness", "fox", "departures", "stamp", "petition", "seasonal", "newyear").stream()
-            .filter(item -> item.startsWith(prefix)).toList();
+        if (government.jailed(player)) return List.of();
+        return CommandCompletions.player(root, args, name -> completionValues(player, root, name), illnessAdmin);
+    }
+
+    private List<String> completionValues(CommandSender sender, String root, String name) {
+        return switch (name) {
+            case "player" -> Bukkit.getOnlinePlayers().stream()
+                .filter(candidate -> !(sender instanceof Player viewer) || viewer.canSee(candidate))
+                .map(Player::getName).sorted(String.CASE_INSENSITIVE_ORDER).toList();
+            case "code" -> firms.completionCodes(null);
+            case "firm" -> firms.completionCodes(Enterprises.Kind.valueOf(root.toUpperCase(Locale.ROOT)));
+            case "town", "nation" -> api.territoryNames(name.equals("nation"));
+            default -> List.of();
+        };
     }
 
     void run(CommandSender sender, Runnable operation) {
@@ -556,7 +553,7 @@ public class TownyEconomyLaw extends JavaPlugin {
         }
     }
 
-    private void help(Player player, String topic) {
+    private void help(CommandSender sender, String topic) {
         String[] lines = switch (topic) {
             case "company" -> new String[]{
                 "/tel company create <ID> <名前>",
@@ -630,6 +627,20 @@ public class TownyEconomyLaw extends JavaPlugin {
                 "/tel fox lost <名前またはID> [謝礼] / /tel fox lost_list [ページ]",
                 "/tel fox found / /tel fox recover — 現地でキツネに照準を合わせます。",
                 "/tel fox lost_cancel <名前またはID> / /tel fox reward [ID]"};
+            case "petition" -> new String[]{
+                "/tel petition GUI [town|nation]",
+                "/tel petition draft <town|nation> <題名> <本文>",
+                "/tel petition <submit|sign|show> <town|nation> <ID>",
+                "/tel petition decide <town|nation> <ID> <accept|reject> <理由>"};
+            case "stamp" -> new String[]{
+                "/tel stamp GUI / /tel stamp create <コース名>",
+                "/tel stamp add <ID> [station|port|religious]",
+                "/tel stamp <show|publish|archive|join|collect|reward> <ID>"};
+            case "seasonal" -> new String[]{
+                "/tel seasonal GUI / /tel seasonal inspect",
+                "/tel seasonal <open|close> / /tel seasonal sell <価格>",
+                "/tel seasonal <buy|cancel|claim> <出品ID>"};
+            case "newyear" -> new String[]{"/tel newyear pochi <金額> — 手に持った空のポチ袋にお年玉を入れる"};
             default -> new String[]{
                 "/shopavg [hand] — ショップ価格 GUI / 手持ちの平均単価",
                 "/tel market — 証券市場 GUI",
@@ -637,9 +648,10 @@ public class TownyEconomyLaw extends JavaPlugin {
                 "/tel crypto create <銘柄> <初値> — 手数料 100000",
                 "/tel borrow <企業コード> <金額> | info / /tel repayment <企業コード> <金額>",
                 "/tel bulletin / /tel court GUI / /tel train_planner",
-                "/tel help <company|auction|bank|law|court|civics|train|nation|world>"};
+                "/tel help <company|auction|bank|law|court|civics|train|nation|world|fox|petition|stamp|seasonal|newyear>",
+                "同名コマンドがある場合 /townyeconomylaw:tel help"};
         };
-        player.sendMessage(lines);
+        sender.sendMessage(lines);
     }
 
     private void show(Player player, Collection<String> values) {
